@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.vscode/
+.idea/
+
+# match data is licensed and far too large for a repository
+data/
+# trained models and measurement outputs are reproducible from the tools
+models/*.joblib
+models/*.pt
+artifacts/

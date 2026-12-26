@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "football-intelligence"
+version = "0.1.0"
+description = "Possession, space, phases and ball-free ball tracking from football tracking data"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Kerem Cirmen" }]
+keywords = ["football", "soccer", "tracking-data", "sports-analytics", "scouting"]
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+model = ["scikit-learn>=1.3", "joblib>=1.3"]
+dev = ["pytest>=7.0", "scikit-learn>=1.3", "joblib>=1.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tools"]

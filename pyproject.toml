@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "football-intelligence"
 version = "0.1.0"
-description = "Possession, space, phases and ball-free ball tracking from football tracking data"
+description = "Match analysis from football tracking data: key moments, decision quality, pressure, space and progression"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

@@ -2,102 +2,130 @@
 
 [![tests](https://github.com/keremcirmen-debug/football-intelligence/actions/workflows/tests.yml/badge.svg)](https://github.com/keremcirmen-debug/football-intelligence/actions/workflows/tests.yml)
 
-Reading a football match from tracking data: who played the ball, what became of it, who
-owns which part of the pitch, which moment of the match this is — and where the ball is when
-nobody can see it.
+**Turning football footage into the handful of moments and measurements that decide matches.**
 
-Tracking data gives you twenty-three dots at thirty frames a second. Everything a scout
-actually wants to know — *was he free, was he pressed, did he find his man, what was the
-shape around him* — has to be reconstructed from those dots. This library is that
-reconstruction, written one question at a time, with every rule measured against a
-provider's own labels before it was kept.
+A ninety-minute match contains perhaps forty moments worth an analyst's attention. Finding
+them means watching the whole thing. A recruitment department covering forty matches a week
+cannot, so most of what happens in football is never analysed by anyone.
+
+This project reads a match the way an analyst does — all twenty-two players at once, not just
+the ball — and answers three questions a club actually asks:
+
+- **Where should I look?** Rank every passage of play by what happened in it: a line broken,
+  possession lost high up the pitch, pressure arriving fast and a player finding a way out of
+  it. Out comes a list of timestamps with the reason each was chosen.
+- **Was that good, or did it just work?** Score a decision against the options the player
+  actually had, not against its outcome. A completed sideways pass and a missed ball that
+  would have beaten four opponents are not the same event.
+- **What is this player worth that no feed records?** Space owned in the final third, time on
+  the ball before pressure arrives, opponents taken out of the game, whether he can turn out
+  of trouble.
 
 ```bash
 pip install -e ".[dev]"
 python examples/demo.py      # a runnable tour, no data required
-python -m pytest             # 76 tests
+python -m pytest             # 121 tests
 ```
 
-## What it does
+## The measurements
 
-| Module | The question it answers |
+| Module | What it answers |
 | --- | --- |
-| `possession_rule` | Who played the ball, and did the pass find a team-mate or lose it? |
-| `pitch_zones` | Where did it happen — thirds, channels, the box, zone 14, and where a team's lines are standing |
-| `team_shape` | How wide, how deep, how compact is this team right now? |
-| `space_metrics` | Who would reach this ground first, how long did they own it, how fast is pressure arriving? |
-| `game_phases` | Build-up, settled attack, transition, or dead ball? |
-| `ball_features` / `ball_from_players` | Where is the ball, inferred from the players alone? |
+| `key_moments` | Which passages of this match should an analyst watch, and why |
+| `decision_quality` | What options the player had, where his choice ranked, what he left on the pitch |
+| `pressure` | How much pressure is on the ball — and how fast it is arriving |
+| `progression` | Ground gained, opponents bypassed, lines broken |
+| `space_metrics` | Who would reach this ground first, how long they owned it, where on the pitch |
+| `possession_rule` | Who played the ball, and whether it found a team-mate or lost it |
+| `team_shape` / `pitch_zones` | The shape a team is holding and where its lines are standing |
+| `game_phases` | Build-up, settled attack, transition, dead ball |
+| `ball_from_players` | Where the ball is, read from the shape of the whole team |
 
-## Measured results
+These are not invented in a vacuum. Packing — counting the opponents a pass leaves behind — is
+the metric Impect built a business on. Valuing an action by what it risked as well as what it
+gained is the idea behind StatsBomb's On-Ball Value. Scoring a decision against the best
+available option is how the published passing and quarterback work all approach it. Where this
+project follows the literature and where it departs from it is written down metric by metric
+in [docs/development-notes.md](docs/development-notes.md), along with which numbers are
+measured and which are constructed.
+
+## Reading the whole team, not just the ball
+
+The ball is the hardest thing on a football pitch to track. It is a few white pixels on a wide
+shot, and it disappears on exactly the passes that matter most — the long ones. Players never
+disappear.
+
+So this project reads the players. A team's shape, how it leans, which defenders are closing
+and from where: twenty-two people reacting to the ball are a better ball sensor than the ball
+is. `ball_from_players` turns that into an estimate of where the ball is when nothing can see
+it — **currently a median 7.0 m, with the right player named 40% of the time, on matches the
+model never saw.** The published state of the art on the same task is 80%, so there is real
+distance to cover, and the gap is measured rather than glossed over.
+
+That feature matters for one reason: it is what makes everything above run on **ordinary
+footage** instead of on a licensed tracking feed. Positions from video, the ball inferred from
+the formation, and the whole stack of measurements on top.
+
+## What has been measured
 
 Against PFF FC's FIFA World Cup 2022 release, on matches the rules were not tuned on. Full
-detail, including what failed, is in [docs/results.md](docs/results.md).
+detail, including the rules that were thrown away, is in [docs/results.md](docs/results.md).
 
 | What was measured | Result |
 | --- | --- |
-| Did the pass find a team-mate? (3 150 passes) | answered 88% of them, **91% correct**; of the passes called complete, 96% really were |
+| Did the pass find a team-mate? (3 150 passes) | answered 88%, **91% correct**; of those called complete, 96% really were |
 | Who received it? | answered 90%, **79% correct** |
 | Who played it, when two players are equally close (210 contested touches) | nearest player 69%, **looking backwards 82%**, looking forwards 30% |
 | Where is the ball, from the players alone (12 802 unseen frames) | **40% exact player, median 7.0 m, 46% within 5 m** |
 
-That last row is the open problem. The published state of the art on the same kind of task
-(PathCRF, KDD 2026) reaches 80% — so there is a long way
-to go, and knowing by how much is the point of measuring it.
+The newer metrics — pressure ramp, decision quality, key moments — are tested for behaviour
+but not yet validated against match outcomes. That is stated plainly in the development notes
+rather than left for a reader to discover, and the validation order is written down.
 
 ## Three things this project is really about
 
 **The direction you search in decides the answer.** When two players are on the ball at the
 same instant, looking *backwards* finds who played it (82%) and looking *forwards* finds who
-received it. Searching the wrong way round gives 30% — worse than guessing between two
-players. Same data, same distance, opposite answer.
+received it (30% for the same question). Same data, same distances, opposite answer.
 
-**A rule that looks like it works usually isn't.** A pass-direction penalty appeared to add
-1.4 points of accuracy. Drawing six passes revealed why: the touch frame was landing
-mid-flight, several metres from the passer's foot. Fixing the touch detection — take the
-ball's slowest frame just before its speed jumps — moved the passer from a median 2.59 m to
-1.81 m from the ball, and the direction rule's gain vanished entirely. It was deleted. The
-[log](docs/results.md#what-did-not-work) keeps the correction rather than the claim.
+**A rule that looks like it works usually isn't.** A pass-direction heuristic appeared to add
+1.4 points of accuracy. Drawing six passes revealed the touch frame was landing mid-flight,
+metres from the passer's foot. Fixing the touch detection moved the passer from a median
+2.59 m to 1.81 m from the ball — and the heuristic's gain vanished entirely. It was deleted.
+The [log](docs/results.md#what-did-not-work) keeps the correction rather than the claim.
 
 **Nobody is sometimes the right answer.** A loose ball belongs to no one; a ball above head
 height belongs to no one; two opponents in a duel means neither has it yet. Rules that always
-name the nearest player look more complete and are less true, so these rules are allowed to
-return `None` and the measurements report coverage separately from accuracy.
+name the nearest player look more complete and are less true, so these rules return `None` and
+coverage is reported separately from accuracy.
 
 ## Layout
 
 ```
-src/football_intelligence/   the library — plain numpy, no data format knowledge
-tools/                       the loader and the evaluation scripts for PFF data
+src/football_intelligence/   the library — plain numpy, knows nothing about file formats
+tools/                       loaders and the evaluation and report scripts
 examples/demo.py             a runnable tour on synthetic positions
-tests/                       76 tests, each named after the thing it checks
-docs/                        measured results and the formation-library research note
+tests/                       121 tests, each named after the thing it checks
+docs/development-notes.md    every metric: its basis, its settings, what is validated
+docs/results.md              what was measured, and what failed
+docs/formation-library.md    the research behind the next step
 ```
 
-## The data
+## Running it on real data
 
-Not in this repository. The measurements come from PFF FC's FIFA World Cup 2022 tracking
-release (licensed by PFF FC, available on request, several gigabytes). `tools/pff_data.py` is the only
-file that knows its format; point the evaluation scripts at a folder holding `tracking/`,
-`events/` and `rosters/`:
+Match data is not in this repository — it is licensed and runs to gigabytes.
+`tools/pff_data.py` is the only file that knows a provider's format; point the scripts at a
+folder holding `tracking/`, `events/` and `rosters/`:
 
 ```bash
-python tools/evaluate_passes.py --data data/pff --games 10503 10504 10505
+python tools/key_moments_report.py --data data/pff --game 10503 --top 20
 python tools/match_report.py --data data/pff --game 10503
-python tools/train_ball_model.py --data data/pff --games 10503 10504 --out models/ball_holder.joblib
-python tools/evaluate_ball_model.py --data data/pff --games 10505 10507
+python tools/evaluate_passes.py --data data/pff --games 10503 10504 10505
+python tools/train_ball_model.py --data data/pff --games 10503 10504
 ```
 
 Everything above `tools/` works on plain dictionaries — `player_id`, `pitch_x`, `pitch_y`,
-`team`, and optionally `vx`/`vy` — so another provider needs a new loader and nothing else.
-
-## Where it is going
-
-The next step is a library of formations: collect the positions of both teams at every
-frame, group the ones that look alike, and measure where the ball actually was in each
-group. A ball that cannot be seen is then predicted as a heat map over the pitch rather than
-as a single chosen player. The research behind that is written up in
-[docs/formation-library.md](docs/formation-library.md); the first thing to measure is stated
-there, and it has not been measured yet.
+`team`, optionally `vx`/`vy` — so a new provider, or positions recovered from video, needs a
+loader and nothing else.
 
 MIT licensed.

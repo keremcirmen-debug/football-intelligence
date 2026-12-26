@@ -14,7 +14,13 @@ from football_intelligence.ball_features import FEATURE_NAMES, frame_features
 from football_intelligence.ball_from_players import best_holder, holder_sequence
 from football_intelligence.game_phases import block_height, phase_minutes, phase_series
 from football_intelligence.pitch_zones import team_lines, zone_name
+from football_intelligence.decision_quality import (
+    decision_score, pass_options, receiving_orientation,
+)
+from football_intelligence.key_moments import as_clips, find_moments
 from football_intelligence.possession_rule import COMPLETED, OutcomeConfig, resolve_with_outcome
+from football_intelligence.pressure import carrier_pressure, pressure_ramp, pressure_series
+from football_intelligence.progression import progression
 from football_intelligence.space_metrics import SpaceConfig, control_areas, pressure_on_everyone
 from football_intelligence.team_shape import team_shape
 
@@ -37,7 +43,7 @@ def formation(back: float, width: float, team: str, start: int, attacking_right:
 
 def main() -> None:
     home = formation(-20.0, 40.0, "home", 100, attacking_right=True)
-    away = formation(-25.0, 34.0, "away", 200, attacking_right=False)
+    away = formation(-23.0, 36.0, "away", 200, attacking_right=False)
     everyone = home + away
 
     print("== shape ==")
@@ -83,6 +89,51 @@ def main() -> None:
     print(f"{len(FEATURE_NAMES)} features per player, none of which touch the ball; "
           f"feature matrix {frame_features(pressed).shape}")
     print(f"as a sequence over 3 frames: {holder_sequence([pressed, pressed, pressed])}")
+
+    print("\n== what that ball was worth ==")
+    theirs = [(p["pitch_x"], p["pitch_y"]) for p in away]
+    progress = progression(theirs, start, finish)
+    print(f"{progress.metres_gained:.0f} m towards goal, {progress.bypassed} opponents bypassed "
+          f"({progress.bypassed_defenders} of them defenders), {progress.lines_broken} line(s) broken")
+    print(f"packing value {progress.packing_value:.0f}, progressive: {progress.progressive}")
+
+    print("\n== pressure, and how fast it arrived ==")
+    closing = []
+    for distance in (14.0, 9.0, 4.0):
+        crowd = [dict(p) for p in away]
+        crowd.append({"player_id": 299, "pitch_x": passer["pitch_x"] + distance,
+                      "pitch_y": passer["pitch_y"], "team": "away", "vx": -6.0, "vy": 0.0})
+        closing.append([passer] + crowd)
+    series = pressure_series(closing, [passer["player_id"]] * 3)
+    ramp = pressure_ramp([0.0, 1.0, 2.0], series)
+    now = carrier_pressure(passer, [p for p in closing[-1] if p["team"] == "away"])
+    print(f"{now.count} opponents inside 15 m, quickest arrives in {now.seconds_to_arrival:.1f} s")
+    print(f"pressure building at {ramp[-1]:+.2f} per second -- he can see it coming")
+
+    print("\n== the decision: what else was on ==")
+    options = pass_options(everyone, passer["player_id"])
+    for option in options[:3]:
+        print(f"  player {option.receiver_id}: {int(option.completion * 100)}% likely to arrive, "
+              f"{option.progress.metres_gained:+.0f} m, worth {option.value:.1f}")
+    verdict = decision_score(options, receiver["player_id"])
+    rank = verdict["chosen_rank"]
+    ending = {1: "st", 2: "nd", 3: "rd"}.get(rank, "th")
+    print(f"he played the {rank}{ending} best of {verdict['options']} options; "
+          f"left {verdict['gap']:.1f} worth of progress on the pitch")
+    print(f"he received it {receiving_orientation(receiver).replace('_', '-')}")
+
+    print("\n== moments worth watching ==")
+    times_m = np.arange(0, 24.0, 2.0)
+    march = []
+    crowds = []
+    for index, _ in enumerate(times_m):
+        x = -35.0 + index * 7.0
+        march.append([min(x, 30.0), 0.0])
+        crowds.append(formation(x - 10.0, 40.0, "home", 100, True)
+                      + formation(-23.0, 36.0, "away", 200, False))
+    moments = find_moments(times_m, np.array(march), crowds, {"home": True, "away": False})
+    for clip in as_clips(moments[:3]):
+        print(f"  {clip['from_s']:.0f}-{clip['to_s']:.0f}s  score {clip['score']:4.1f}  {clip['why']}")
 
     print("\n== phases ==")
     times = np.arange(0, 30.0, 1.0)

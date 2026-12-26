@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .pitch_zones import Pitch
+from .pitch_zones import Pitch, third
 
 
 @dataclass(frozen=True)
@@ -33,14 +33,19 @@ def grid_points(pitch: Pitch = Pitch(), config: SpaceConfig = SpaceConfig()) -> 
 def time_to_reach(players: list[dict], targets: np.ndarray, config: SpaceConfig = SpaceConfig()) -> np.ndarray:
     """Seconds for each player to reach each square. Shape: (players, squares).
 
-    A player already moving keeps their speed for a moment, so the ground in front of them
-    is closer in time than the ground behind.
+    A player already moving keeps their speed for a moment, so the ground in front of them is
+    closer in time than the ground behind. That drifting time is part of the answer and is
+    added back on: without it a player sprinting at a target two metres away "arrives" almost
+    instantly, which is how a model ends up claiming nobody can ever be pressed.
+
+    With `reaction_s` at zero this is plain distance over top speed, and every player is
+    shifted by the same amount when it is not, so it never changes who gets somewhere first.
     """
     spots = np.array([[p["pitch_x"], p["pitch_y"]] for p in players], dtype=float)
     speeds = np.array([[p.get("vx", 0.0), p.get("vy", 0.0)] for p in players], dtype=float)
     lead = speeds * config.reaction_s
     offset = targets[None, :, :] - (spots + lead)[:, None, :]
-    return np.linalg.norm(offset, axis=2) / config.top_speed_mps
+    return config.reaction_s + np.linalg.norm(offset, axis=2) / config.top_speed_mps
 
 
 def control_areas(
@@ -187,3 +192,48 @@ def find_runs(
                 ))
             start = None
     return runs
+
+
+def area_time_by_zone(
+    frames: list[list[dict]],
+    times_s: list[float],
+    attacking_right: dict[str, bool] | None = None,
+    pitch: Pitch = Pitch(),
+    config: SpaceConfig = SpaceConfig(),
+) -> dict[int, dict[str, float]]:
+    """Area-time split by which third of the pitch the ground is in.
+
+    The whole-pitch total hides the thing worth knowing. A centre-back owns enormous space in
+    front of his own goal because nobody contests it; a number ten who owns 40 m2 in the
+    final third is doing something far harder. Splitting the total by third is what turns
+    area-time from a curiosity into a recruitment number.
+
+    Returns player_id -> {"defensive": m2*s, "middle": ..., "attacking": ...}, each third
+    measured from that player's own attacking direction.
+    """
+    attacking_right = attacking_right or {}
+    targets = grid_points(pitch, config)
+    cell = config.grid_m ** 2
+    totals: dict[int, dict[str, float]] = {}
+
+    for index, players in enumerate(frames):
+        if not players:
+            continue
+        if index + 1 < len(times_s):
+            step = times_s[index + 1] - times_s[index]
+        else:
+            step = times_s[index] - times_s[index - 1] if index else 0.0
+        if step <= 0:
+            continue
+        owner = np.argmin(time_to_reach(players, targets, config), axis=0)
+        for position, player in enumerate(players):
+            mine = owner == position
+            if not mine.any():
+                continue
+            player_id = int(player["player_id"])
+            right = attacking_right.get(str(player.get("team")), True)
+            names = third(targets[mine], attacking_right=right, pitch=pitch)
+            row = totals.setdefault(player_id, {"defensive": 0.0, "middle": 0.0, "attacking": 0.0})
+            for name in names:
+                row[name] += cell * step
+    return totals

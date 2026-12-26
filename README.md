@@ -1,5 +1,7 @@
 # football-intelligence
 
+[![tests](https://github.com/keremcirmen-debug/football-intelligence/actions/workflows/tests.yml/badge.svg)](https://github.com/keremcirmen-debug/football-intelligence/actions/workflows/tests.yml)
+
 Reading a football match from tracking data: who played the ball, what became of it, who
 owns which part of the pitch, which moment of the match this is — and where the ball is when
 nobody can see it.
